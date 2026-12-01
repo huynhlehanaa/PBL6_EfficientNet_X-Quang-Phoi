@@ -1,0 +1,1029 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PneumoAI — Chẩn đoán X-quang Phổi &amp; Trợ lý Lâm sàng RAG + LLM</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Be Vietnam Pro"', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+            mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace']
+          },
+          boxShadow: {
+            card: '0 1px 2px rgba(15, 23, 42, 0.03), 0 4px 16px -4px rgba(15, 23, 42, 0.04)'
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      font-family: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #F8FAFC;
+      color: #0F172A;
+      -webkit-font-smoothing: antialiased;
+    }
+    @media (min-width: 1024px) {
+      .studio-layout {
+        height: calc(100vh - 48px);
+        display: grid;
+        grid-template-columns: 60% 40%;
+        gap: 16px;
+        padding: 14px 18px;
+      }
+    }
+    @media (max-width: 1023px) {
+      .studio-layout {
+        min-height: calc(100vh - 48px);
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 14px;
+        padding: 12px;
+      }
+    }
+    input[type="range"].viewer-slider { -webkit-appearance: none; appearance: none; background: transparent; cursor: pointer; }
+    input[type="range"].viewer-slider::-webkit-slider-runnable-track { height: 3px; border-radius: 999px; background: rgba(255, 255, 255, 0.28); }
+    input[type="range"].viewer-slider::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none; height: 11px; width: 11px; border-radius: 50%;
+      background: #FFFFFF; margin-top: -4px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+    }
+    .thin-scroll::-webkit-scrollbar { width: 4px; height: 4px; }
+    .thin-scroll::-webkit-scrollbar-track { background: transparent; }
+    .thin-scroll::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.35); border-radius: 999px; }
+    .thin-scroll::-webkit-scrollbar-thumb:hover { background: rgba(100, 116, 139, 0.55); }
+    @keyframes scanLine {
+      0% { transform: translateY(-100%); opacity: 0; }
+      20% { opacity: 1; }
+      80% { opacity: 1; }
+      100% { transform: translateY(260px); opacity: 0; }
+    }
+    .animate-scan-line { animation: scanLine 0.85s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+    @keyframes typingBounce {
+      0%, 80%, 100% { opacity: 0.25; transform: scale(0.85); }
+      40% { opacity: 1; transform: scale(1); }
+    }
+    .typing-dot:nth-child(1) { animation: typingBounce 1.1s infinite 0s; }
+    .typing-dot:nth-child(2) { animation: typingBounce 1.1s infinite 0.18s; }
+    .typing-dot:nth-child(3) { animation: typingBounce 1.1s infinite 0.36s; }
+  </style>
+</head>
+<body class="min-h-screen lg:h-screen lg:overflow-hidden flex flex-col selection:bg-sky-600/15 selection:text-sky-950">
+
+  <!-- HEADER -->
+  <header class="h-[48px] shrink-0 bg-white border-b border-[#E2E8F0] px-4 sm:px-5 flex items-center justify-between gap-3">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <div class="w-7 h-7 rounded-lg bg-sky-50 border border-sky-200/80 flex items-center justify-center text-[#0284C7] shrink-0">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6V3z" />
+        </svg>
+      </div>
+      <span class="font-bold text-[15px] tracking-tight text-slate-900">PneumoAI</span>
+      <span class="hidden sm:inline px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200/80 text-[11px] font-medium text-slate-600">
+        NIH ChestX-ray14
+      </span>
+    </div>
+    <div class="flex items-center gap-2.5 min-w-0">
+      <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 border border-slate-200/80 text-[11px] font-medium text-slate-600 min-w-0">
+        <span id="headerStatusDot" class="w-1.5 h-1.5 rounded-full bg-slate-400 shrink-0"></span>
+        <span id="headerStatusText" class="truncate">Đang kết nối backend…</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- TOAST -->
+  <div id="toastBanner" class="fixed bottom-4 right-4 z-50 translate-y-3 opacity-0 pointer-events-none transition-all duration-200">
+    <div class="px-3.5 py-2 rounded-lg bg-slate-900 text-white text-xs font-medium shadow-lg flex items-center gap-2">
+      <span class="w-1.5 h-1.5 rounded-full bg-sky-400"></span>
+      <span id="toastMessage">Thông báo</span>
+    </div>
+  </div>
+
+  <!-- MODAL NGUỒN RAG -->
+  <div id="ragSourceModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/35 backdrop-blur-[2px]">
+    <div class="bg-white rounded-2xl border border-[#E2E8F0] shadow-2xl max-w-lg w-full p-5 sm:p-6 space-y-4">
+      <div class="flex items-start justify-between gap-3">
+        <div class="space-y-1">
+          <span id="modalCategory" class="inline-block px-2.5 py-0.5 rounded-md bg-teal-50 text-teal-800 border border-teal-200/80 text-[11px] font-semibold">Tài liệu RAG</span>
+          <h3 id="modalTitle" class="text-sm sm:text-base font-bold text-slate-900 leading-snug pt-0.5"></h3>
+          <p id="modalMeta" class="text-[11px] text-amber-700"></p>
+        </div>
+        <button id="closeModalTopBtn" type="button" aria-label="Đóng" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center shrink-0 transition-colors">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+      <div class="p-3.5 rounded-xl bg-slate-50 border border-[#E2E8F0] space-y-1.5">
+        <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Đoạn trích tài liệu</div>
+        <p id="modalExcerpt" class="text-xs text-slate-700 leading-relaxed"></p>
+      </div>
+      <div class="flex items-center justify-between pt-0.5 gap-3">
+        <span id="modalSection" class="text-[11px] text-slate-400"></span>
+        <button id="closeModalBottomBtn" type="button" class="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium transition-colors shrink-0">Đóng</button>
+      </div>
+    </div>
+  </div>
+
+  <main class="studio-layout w-full max-w-[1600px] mx-auto min-h-0">
+
+    <!-- ===================== CỘT TRÁI ===================== -->
+    <section class="min-w-0 min-h-0 flex flex-col gap-3">
+
+      <!-- KHỐI 1: ẢNH X-QUANG -->
+      <div class="flex-1 min-h-[260px] bg-white rounded-2xl border border-[#E2E8F0] shadow-card p-3 flex flex-col">
+        <input id="xrayFileInput" type="file" accept="image/png,image/jpeg,image/jpg" class="hidden" />
+
+        <label id="uploadDropzone" for="xrayFileInput"
+          class="flex-1 cursor-pointer rounded-xl border-[1.5px] border-dashed border-slate-300 hover:border-[#0284C7] bg-slate-50/70 hover:bg-sky-50/40 transition-all flex flex-col items-center justify-center p-4 text-center group">
+          <div class="w-11 h-11 rounded-xl bg-white border border-[#E2E8F0] group-hover:border-sky-200 group-hover:text-[#0284C7] text-slate-500 flex items-center justify-center mb-2.5 transition-colors">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" />
+            </svg>
+          </div>
+          <p class="text-xs sm:text-sm font-semibold text-slate-800 group-hover:text-[#0284C7] transition-colors">Tải ảnh X-quang ngực lên để bắt đầu chẩn đoán</p>
+          <p class="text-[11px] text-slate-500 mt-1">Kéo thả tệp vào khung này hoặc bấm để chọn từ máy tính (PNG, JPG, JPEG)</p>
+        </label>
+
+        <div id="radiologyViewerBox" class="hidden flex-1 relative rounded-xl bg-[#0F172A] overflow-hidden flex items-center justify-center select-none border border-slate-800">
+          <div class="absolute top-2.5 left-2.5 right-2.5 z-20 pointer-events-none flex items-start justify-between gap-2">
+            <span id="uploadedFileMetaBadge" class="px-2.5 py-0.5 rounded-md bg-white/10 backdrop-blur-md text-[10px] font-medium text-white/85 truncate max-w-[55%] inline-block">chest_xray.png</span>
+            <span id="heatmapLabelChip" class="hidden px-2.5 py-0.5 rounded-md bg-rose-500/20 border border-rose-300/30 backdrop-blur-md text-[10px] font-medium text-rose-100 truncate max-w-[45%]"></span>
+          </div>
+
+          <img id="xrayPreviewImg" src="" alt="Phim X-quang ngực" class="max-h-full max-w-full object-contain transition-all duration-150" style="filter: brightness(100%) invert(0%);" />
+          <canvas id="gradcamCanvas" class="absolute pointer-events-none transition-opacity duration-300 opacity-0 mix-blend-screen"></canvas>
+          <canvas id="cropsCanvas" class="absolute pointer-events-none"></canvas>
+
+          <div id="inferenceScanOverlay" class="hidden absolute inset-0 z-20 pointer-events-none overflow-hidden bg-sky-950/20">
+            <div class="w-full h-14 bg-gradient-to-b from-transparent via-sky-400/25 to-sky-300/60 border-b border-sky-300/80 animate-scan-line"></div>
+          </div>
+
+          <div class="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 sm:gap-2 px-3 py-1.5 rounded-full bg-slate-950/85 backdrop-blur-md border border-white/15 text-white shadow-lg max-w-[96%] overflow-x-auto thin-scroll">
+            <button id="toggleGradcamBtn" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-teal-500/25 text-teal-200 border border-teal-400/40 transition-colors shrink-0">
+              <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="3.5" /></svg>
+              <span>Heat map</span>
+            </button>
+            <button id="toggleCropsBtn" type="button" title="Vùng lưới 4×4 đóng góp nhiều nhất (theo attention của nhánh cục bộ) cho 3 bệnh nghi nhất" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium text-white/80 hover:text-white hover:bg-white/10 transition-colors shrink-0">
+              <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="11" height="11" rx="1" /><rect x="10" y="10" width="11" height="11" rx="1" /></svg>
+              <span>Vùng AG-CNN</span>
+            </button>
+            <button id="toggleInvertBtn" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium text-white/80 hover:text-white hover:bg-white/10 transition-colors shrink-0">
+              <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="9" /><path d="M12 3v18a9 9 0 0 0 0-18z" fill="currentColor" stroke="none" /></svg>
+              <span>Đảo phim</span>
+            </button>
+            <div class="w-px h-3.5 bg-white/15 shrink-0"></div>
+            <div class="flex items-center gap-1.5 shrink-0" title="Độ sáng">
+              <svg class="w-3.5 h-3.5 text-white/75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2" /></svg>
+              <input id="brightnessSlider" type="range" min="75" max="145" value="100" aria-label="Độ sáng" class="w-14 sm:w-20 viewer-slider" />
+            </div>
+            <div class="w-px h-3.5 bg-white/15 shrink-0"></div>
+            <label for="xrayFileInput" class="cursor-pointer inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium text-sky-300 hover:text-white hover:bg-white/10 transition-colors shrink-0">
+              <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>
+              <span>Đổi ảnh</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- KHỐI 2: CHỌN MÔ HÌNH -->
+      <div class="shrink-0 bg-white rounded-2xl border border-[#E2E8F0] shadow-card px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 flex-1 min-w-0">
+          <span class="text-xs font-semibold text-slate-700 shrink-0">Kiến trúc mô hình:</span>
+          <div id="modelSegments" class="inline-grid grid-cols-3 p-1 rounded-xl bg-slate-100 border border-slate-200/80 w-full sm:max-w-[400px]" role="radiogroup" aria-label="Chọn kiến trúc mô hình">
+            <button type="button" data-model="efficientnet" class="model-segment-btn"></button>
+            <button type="button" data-model="resnet" class="model-segment-btn"></button>
+            <button type="button" data-model="densenet" class="model-segment-btn"></button>
+          </div>
+        </div>
+        <button id="analyzeXrayBtn" type="button" disabled
+          class="w-full sm:w-auto px-4 py-2 rounded-xl bg-[#0284C7] hover:bg-sky-700 disabled:bg-slate-100 disabled:text-slate-400 text-white text-xs font-semibold transition-all flex items-center justify-center gap-2 shrink-0">
+          <svg id="analyzeBtnIcon" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12" /></svg>
+          <svg id="analyzeBtnSpinner" class="hidden w-3.5 h-3.5 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9" class="opacity-25" /><path d="M21 12a9 9 0 0 0-9-9" /></svg>
+          <span id="analyzeBtnLabel">Phân tích X-quang</span>
+        </button>
+      </div>
+
+      <!-- KHỐI 3: KẾT QUẢ -->
+      <div class="shrink-0 bg-white rounded-2xl border border-[#E2E8F0] shadow-card p-3.5 sm:px-4">
+
+        <div id="predictionEmptyState" class="py-6 flex flex-col items-center justify-center text-center">
+          <div class="w-8 h-8 rounded-lg bg-slate-50 border border-[#E2E8F0] text-slate-400 flex items-center justify-center mb-2">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><line x1="18" y1="20" x2="18" y2="10" /><line x1="12" y1="20" x2="12" y2="4" /><line x1="6" y1="20" x2="6" y2="14" /></svg>
+          </div>
+          <p class="text-xs font-medium text-slate-600">Chưa có kết quả phân tích xác suất</p>
+          <p class="text-[11px] text-slate-400 mt-0.5">Tải ảnh X-quang ngực ở khung trên và nhấn “Phân tích X-quang” để xem dự đoán.</p>
+        </div>
+
+        <!-- Mô hình chưa sẵn sàng / lỗi -->
+        <div id="predictionUnavailableState" class="hidden py-4 flex flex-col items-center justify-center text-center">
+          <div id="unavailableIcon" class="w-8 h-8 rounded-lg bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center mb-2">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><line x1="12" y1="7.5" x2="12" y2="12.5" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg>
+          </div>
+          <p id="unavailableTitle" class="text-xs font-semibold text-slate-800"></p>
+          <p id="unavailableText" class="text-[11px] text-slate-500 mt-1 leading-relaxed max-w-md"></p>
+          <ul id="unavailableFiles" class="hidden mt-2 text-[10px] font-mono text-slate-500 text-left max-w-full overflow-x-auto"></ul>
+          <button id="unavailableActionBtn" type="button" class="hidden mt-3 px-3.5 py-1.5 rounded-lg bg-[#0284C7] hover:bg-sky-700 text-white text-xs font-medium transition-colors"></button>
+        </div>
+
+        <div id="predictionResultState" class="hidden space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 shrink-0">Chẩn đoán chính:</span>
+              <span id="primaryDiagnosisText" class="text-xs sm:text-[13px] font-bold text-slate-900 truncate"></span>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <span id="primaryConfidenceBadge" class="px-2.5 py-0.5 rounded-full bg-sky-50 text-[#0284C7] border border-sky-200/80 text-[11px] font-semibold font-mono">0.0%</span>
+              <span id="modelUsedTag" class="text-[11px] font-medium text-slate-400">EfficientNet</span>
+            </div>
+          </div>
+          <div id="top5LabelsContainer" class="space-y-1"></div>
+          <div class="pt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-[11px] text-slate-400">
+            <span>Top 5 / 14 nhãn NIH ChestX-ray14 · bấm một bệnh để xem heat map</span>
+            <span>Vạch dọc = ngưỡng F1 riêng từng bệnh</span>
+          </div>
+          <p class="text-[10px] text-slate-400 leading-snug">Công cụ hỗ trợ nghiên cứu, không thay thế chẩn đoán của bác sĩ.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== CỘT PHẢI: RAG + LLM ===================== -->
+    <section class="min-w-0 min-h-[540px] lg:min-h-0 bg-white rounded-2xl border border-[#E2E8F0] shadow-card flex flex-col overflow-hidden">
+      <div class="px-4 py-3 border-b border-[#E2E8F0] flex items-center justify-between gap-2 shrink-0">
+        <div class="flex items-center gap-2 min-w-0">
+          <div class="w-7 h-7 rounded-lg bg-teal-50 border border-teal-200/80 text-[#0D9488] flex items-center justify-center shrink-0">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" /><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" /></svg>
+          </div>
+          <h2 class="text-xs sm:text-[13px] font-bold text-slate-900 truncate">Trợ lý Lâm sàng RAG + LLM</h2>
+        </div>
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200/80 text-[10px] font-semibold shrink-0" title="Phần RAG + LLM hiện dùng tri thức viết sẵn; sẽ thay bằng LLM thật">
+          <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+          <span>Bản minh hoạ</span>
+        </span>
+      </div>
+
+      <div class="lg:h-[52%] shrink-0 border-b border-[#E2E8F0] bg-slate-50/60 p-3.5 sm:px-4 overflow-y-auto thin-scroll flex flex-col">
+        <div id="ragEmptyGuidance" class="my-auto flex flex-col items-center justify-center text-center p-4 rounded-xl bg-white border border-[#E2E8F0]">
+          <div class="w-8 h-8 rounded-lg bg-slate-50 border border-[#E2E8F0] text-slate-400 flex items-center justify-center mb-2">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="16" y1="13" x2="8" y2="13" /><line x1="16" y1="17" x2="8" y2="17" /></svg>
+          </div>
+          <p id="ragEmptyTitle" class="text-xs font-semibold text-slate-700">Chưa có phác đồ điều trị được truy xuất</p>
+          <p id="ragEmptyText" class="text-[11px] text-slate-500 mt-1 leading-relaxed max-w-xs">Sau khi phân tích ảnh X-quang bên cột trái, hệ thống sẽ tổng hợp nhận định, hướng xử trí và trích dẫn y khoa tại đây.</p>
+        </div>
+
+        <div id="ragActiveGuidance" class="hidden space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-teal-800">Hướng dẫn điều trị &amp; Cận lâm sàng</span>
+            <span id="ragModelBadge" class="text-[10px] font-medium text-slate-400">EfficientNet</span>
+          </div>
+          <p id="ragClinicalSummary" class="text-xs text-slate-700 leading-relaxed bg-white p-2.5 rounded-xl border border-[#E2E8F0]"></p>
+          <ul id="ragActionBullets" class="space-y-1.5 text-xs text-slate-700"></ul>
+          <div id="ragSourcesBlock" class="pt-1.5 border-t border-slate-200/75 space-y-1.5">
+            <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Nguồn tài liệu trích dẫn (bấm để xem)</div>
+            <div id="ragSourceChips" class="flex flex-wrap gap-1.5"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex-1 min-h-0 flex flex-col bg-white">
+        <div id="chatMessagesBox" class="flex-1 min-h-0 overflow-y-auto thin-scroll p-3.5 sm:px-4 space-y-2.5"></div>
+        <div class="px-3.5 sm:px-4 pt-1.5 pb-1 border-t border-slate-100 shrink-0">
+          <div id="quickPromptChips" class="flex items-center gap-1.5 overflow-x-auto thin-scroll pb-1"></div>
+        </div>
+        <form id="chatSubmitForm" class="p-3 sm:px-4 pt-1 shrink-0">
+          <div class="flex items-center gap-2 pl-3 pr-1.5 py-1.5 rounded-xl bg-slate-50 border border-[#E2E8F0] focus-within:border-[#0284C7] focus-within:bg-white transition-colors">
+            <input id="chatQuestionInput" type="text" autocomplete="off" placeholder="Hỏi về phác đồ, xét nghiệm hoặc giải thích cho bệnh nhân..." class="flex-1 min-w-0 bg-transparent text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none" />
+            <button id="chatSendButton" type="submit" aria-label="Gửi câu hỏi" class="w-7 h-7 rounded-lg bg-[#0284C7] hover:bg-sky-700 text-white flex items-center justify-center transition-colors shrink-0 disabled:opacity-50">
+              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13" /><polygon points="22 2 15 22 11 13 2 9 22 2" /></svg>
+            </button>
+          </div>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    // =========================================================================
+    // 1. HẰNG SỐ & TRẠNG THÁI
+    // =========================================================================
+    const API = '';   // cùng origin với backend FastAPI
+    const MODEL_ORDER = ['efficientnet', 'resnet', 'densenet'];
+    const MODEL_NAMES = { efficientnet: 'EfficientNet', resnet: 'ResNet', densenet: 'DenseNet' };
+    const LABEL_VI = {
+      Atelectasis: 'Xẹp phổi', Cardiomegaly: 'Bóng tim to', Consolidation: 'Đông đặc phổi', Edema: 'Phù phổi',
+      Effusion: 'Tràn dịch màng phổi', Emphysema: 'Khí phế thũng', Fibrosis: 'Xơ phổi', Hernia: 'Thoát vị hoành',
+      Infiltration: 'Thâm nhiễm phổi', Mass: 'Khối u phổi', Nodule: 'Nốt mờ phổi', Pleural_Thickening: 'Dày màng phổi',
+      Pneumonia: 'Viêm phổi', Pneumothorax: 'Tràn khí màng phổi'
+    };
+
+    const state = {
+      backendOnline: null,     // null = chưa biết, true / false
+      models: {},              // key -> info từ /api/models
+      selectedModel: 'efficientnet',
+      hasImage: false,
+      imageFile: null,
+      imageName: '',
+      imageVersion: 0,
+      results: {},             // key -> { pred, guidance, version }
+      heatKey: null,
+      gradcamOn: true,
+      cropsOn: false,
+      invertOn: false,
+      brightness: 100,
+      isAnalyzing: false,
+      isReplying: false,
+      sources: {},             // key -> nguồn RAG (để mở modal)
+      pollTimer: null
+    };
+
+    const $ = (id) => document.getElementById(id);
+    const pct = (p) => `${(100 * p).toFixed(1)}%`;
+
+    function modelInfo(key) {
+      if (state.backendOnline === false) return { key, name: MODEL_NAMES[key], status: 'offline' };
+      return state.models[key] || { key, name: MODEL_NAMES[key], status: state.backendOnline ? 'coming_soon' : 'unknown' };
+    }
+    function currentResult() {
+      const r = state.results[state.selectedModel];
+      return r && r.version === state.imageVersion ? r : null;
+    }
+
+    // =========================================================================
+    // 2. KẾT NỐI BACKEND & DANH SÁCH MÔ HÌNH
+    // =========================================================================
+    async function fetchModels() {
+      try {
+        const res = await fetch(`${API}/api/models`, { cache: 'no-store' });
+        if (!res.ok) throw new Error(res.status);
+        const data = await res.json();
+        state.backendOnline = true;
+        state.models = {};
+        data.models.forEach((m) => { state.models[m.key] = m; });
+      } catch (e) {
+        state.backendOnline = false;
+      }
+      // Mô hình đang nạp -> hỏi lại sau 2 giây
+      clearTimeout(state.pollTimer);
+      if (Object.values(state.models).some((m) => m.status === 'loading')) {
+        state.pollTimer = setTimeout(fetchModels, 2000);
+      }
+      refreshAll();
+      // Ảnh đã tải trong lúc mô hình đang nạp -> phân tích ngay khi mô hình sẵn sàng
+      if (state.hasImage && !state.isAnalyzing && !currentResult() && modelInfo(state.selectedModel).status === 'ready') {
+        executeAnalysis(true);
+      }
+    }
+
+    function refreshAll() {
+      renderModelButtons();
+      renderHeaderStatus();
+      refreshAnalyzeButton();
+      renderCurrentView();
+    }
+
+    function renderHeaderStatus() {
+      const dot = $('headerStatusDot');
+      const txt = $('headerStatusText');
+      const info = modelInfo(state.selectedModel);
+      let color = 'bg-slate-400';
+      let text = 'Đang kết nối backend…';
+      if (state.backendOnline === false) {
+        color = 'bg-rose-500'; text = 'Mất kết nối backend';
+      } else if (state.backendOnline) {
+        if (info.status === 'ready') {
+          color = 'bg-teal-500';
+          text = `${info.name} sẵn sàng${info.auc_macro ? ` · AUC ${info.auc_macro.toFixed(4)}` : ''}`;
+        } else if (info.status === 'loading') { color = 'bg-sky-500'; text = `Đang nạp ${info.name}…`; }
+        else if (info.status === 'coming_soon') { color = 'bg-amber-500'; text = `${info.name}: sắp có`; }
+        else { color = 'bg-rose-500'; text = `${info.name}: chưa sẵn sàng`; }
+      }
+      dot.className = `w-1.5 h-1.5 rounded-full shrink-0 ${color}`;
+      txt.textContent = text;
+    }
+
+    function renderModelButtons() {
+      document.querySelectorAll('.model-segment-btn').forEach((btn) => {
+        const key = btn.getAttribute('data-model');
+        const info = modelInfo(key);
+        const active = key === state.selectedModel;
+        btn.className = active
+          ? 'model-segment-btn py-1.5 px-2 rounded-lg bg-white text-[#0284C7] font-semibold text-xs shadow-sm transition-all inline-flex items-center justify-center gap-1 min-w-0'
+          : 'model-segment-btn py-1.5 px-2 rounded-lg text-slate-600 hover:text-slate-900 font-medium text-xs transition-all inline-flex items-center justify-center gap-1 min-w-0';
+        btn.setAttribute('role', 'radio');
+        btn.setAttribute('aria-checked', active ? 'true' : 'false');
+        btn.textContent = '';
+        const name = document.createElement('span');
+        name.className = 'truncate';
+        name.textContent = info.name || MODEL_NAMES[key];
+        btn.appendChild(name);
+        if (info.status === 'coming_soon') {
+          const tag = document.createElement('span');
+          tag.className = 'shrink-0 px-1 rounded bg-amber-100 text-amber-700 text-[9px] font-semibold leading-4';
+          tag.textContent = 'Sắp có';
+          btn.appendChild(tag);
+        }
+      });
+    }
+
+    function refreshAnalyzeButton() {
+      const btn = $('analyzeXrayBtn');
+      const label = $('analyzeBtnLabel');
+      if (state.isAnalyzing) return;
+      const info = modelInfo(state.selectedModel);
+      if (!state.hasImage) { btn.disabled = true; label.textContent = 'Phân tích X-quang'; return; }
+      switch (info.status) {
+        case 'ready': btn.disabled = false; label.textContent = currentResult() ? 'Phân tích lại' : 'Phân tích X-quang'; break;
+        case 'coming_soon': btn.disabled = true; label.textContent = 'Mô hình chưa sẵn sàng'; break;
+        case 'loading': btn.disabled = true; label.textContent = 'Đang nạp mô hình…'; break;
+        default: btn.disabled = false; label.textContent = 'Thử kết nối lại';
+      }
+    }
+
+    // =========================================================================
+    // 3. HIỂN THỊ THEO TRƯỜNG HỢP MÔ HÌNH
+    // =========================================================================
+    function showOnly(which) {
+      $('predictionEmptyState').classList.toggle('hidden', which !== 'empty');
+      $('predictionUnavailableState').classList.toggle('hidden', which !== 'unavailable');
+      $('predictionResultState').classList.toggle('hidden', which !== 'result');
+    }
+
+    function renderCurrentView() {
+      const r = currentResult();
+      if (r) { renderPrediction(r.pred); renderGuidance(r.guidance, r.pred.model_name); return; }
+
+      const info = modelInfo(state.selectedModel);
+      state.heatKey = null;
+      renderOverlays();
+      if (info.status === 'coming_soon') {
+        renderUnavailable(info);
+        setRagEmpty(`Chưa có dự đoán từ ${info.name}`, `Mô hình ${info.name} chưa được tích hợp nên chưa thể đề xuất hướng điều trị. Hãy dùng EfficientNet.`);
+      } else if (state.hasImage && info.status !== 'ready') {
+        renderUnavailable(info);
+        setRagEmpty('Chưa có phác đồ điều trị được truy xuất', 'Cần có kết quả dự đoán từ mô hình trước khi tổng hợp hướng xử trí.');
+      } else {
+        showOnly('empty');
+        setRagEmpty('Chưa có phác đồ điều trị được truy xuất', 'Sau khi phân tích ảnh X-quang bên cột trái, hệ thống sẽ tổng hợp nhận định, hướng xử trí và trích dẫn y khoa tại đây.');
+      }
+    }
+
+    function renderUnavailable(info) {
+      showOnly('unavailable');
+      const effi = state.models.efficientnet;
+      const effiText = effi && effi.auc_macro ? ` (EfficientNet-B0 bước 8: MSA + AG-CNN, MIL lưới 4×4 + attention, AUC-ROC ${effi.auc_macro.toFixed(4)} trên tập test NIH)` : '';
+      const files = $('unavailableFiles');
+      const action = $('unavailableActionBtn');
+      files.classList.add('hidden'); files.innerHTML = '';
+      action.classList.add('hidden'); action.onclick = null;
+
+      let title = ''; let text = '';
+      if (info.status === 'coming_soon') {
+        title = `Mô hình ${info.name} đang được phát triển`;
+        text = `Hiện hệ thống mới tích hợp EfficientNet${effiText}. Kết quả của ${info.name} sẽ được bổ sung khi mô hình huấn luyện xong.`;
+        if (state.selectedModel !== 'efficientnet') {
+          action.textContent = 'Chuyển sang EfficientNet';
+          action.onclick = () => selectModel('efficientnet');
+          action.classList.remove('hidden');
+        }
+      } else if (info.status === 'offline' || info.status === 'unknown') {
+        title = 'Không kết nối được backend';
+        text = 'Hãy chạy backend trong thư mục webapp: “uvicorn backend.app:app --port 8000” rồi mở http://localhost:8000.';
+        action.textContent = 'Thử kết nối lại';
+        action.onclick = () => fetchModels();
+        action.classList.remove('hidden');
+      } else if (info.status === 'loading') {
+        title = `Đang nạp mô hình ${info.name}`;
+        text = 'Lần khởi động đầu có thể mất khoảng 10–30 giây. Ảnh sẽ được phân tích khi mô hình sẵn sàng.';
+      } else if (info.status === 'missing_weights') {
+        title = `Chưa có file trọng số của ${info.name}`;
+        text = 'Tải output từ Kaggle và đặt vào backend/weights/efficientnet/ (xem README trong thư mục đó), rồi khởi động lại backend.';
+        (info.missing_files || []).forEach((f) => {
+          const li = document.createElement('li');
+          li.textContent = '• ' + f.replace(/\\/g, '/').split('/weights/').pop();
+          files.appendChild(li);
+        });
+        files.classList.toggle('hidden', !(info.missing_files || []).length);
+        action.textContent = 'Kiểm tra lại';
+        action.onclick = () => fetchModels();
+        action.classList.remove('hidden');
+      } else {
+        title = `Mô hình ${info.name} gặp lỗi khi nạp`;
+        text = info.message || 'Xem log của backend để biết chi tiết.';
+        action.textContent = 'Kiểm tra lại';
+        action.onclick = () => fetchModels();
+        action.classList.remove('hidden');
+      }
+      $('unavailableTitle').textContent = title;
+      $('unavailableText').textContent = text;
+    }
+
+    function selectModel(key) {
+      if (!MODEL_ORDER.includes(key)) return;
+      state.selectedModel = key;
+      refreshAll();
+      const info = modelInfo(key);
+      if (state.hasImage && info.status === 'ready' && !currentResult()) {
+        executeAnalysis(false);
+      } else if (info.status === 'coming_soon') {
+        showToast(`${info.name} chưa sẵn sàng — hiện chỉ có EfficientNet`);
+      }
+    }
+
+    // =========================================================================
+    // 4. DỰ ĐOÁN (POST /api/predict)
+    // =========================================================================
+    function setAnalyzing(on) {
+      state.isAnalyzing = on;
+      $('analyzeBtnIcon').classList.toggle('hidden', on);
+      $('analyzeBtnSpinner').classList.toggle('hidden', !on);
+      $('inferenceScanOverlay').classList.toggle('hidden', !on);
+      if (on) { $('analyzeXrayBtn').disabled = true; $('analyzeBtnLabel').textContent = 'Đang phân tích...'; }
+      else refreshAnalyzeButton();
+    }
+
+    async function executeAnalysis(announceInChat = false) {
+      if (!state.hasImage || state.isAnalyzing) return;
+      const modelKey = state.selectedModel;
+      const info = modelInfo(modelKey);
+      if (info.status !== 'ready') {
+        if (info.status !== 'coming_soon') await fetchModels();
+        if (modelInfo(modelKey).status !== 'ready') { renderCurrentView(); return; }
+      }
+      const version = state.imageVersion;
+      setAnalyzing(true);
+      try {
+        const form = new FormData();
+        form.append('file', state.imageFile, state.imageName);
+        form.append('model', modelKey);
+        const res = await fetch(`${API}/api/predict`, { method: 'POST', body: form });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          if (data.model) state.models[modelKey] = data.model;
+          showToast(data.message || `Lỗi ${res.status}`);
+          if (res.status === 400) return;
+          refreshAll();
+          return;
+        }
+        if (version !== state.imageVersion) return;          // người dùng đã đổi ảnh
+        const guidance = await fetchGuidance(data);
+        state.results[modelKey] = { pred: data, guidance, version };
+        state.heatKey = data.positives.length ? data.positives[0].key : null;
+        if (state.selectedModel === modelKey) renderCurrentView();
+        if (announceInChat) {
+          const summary = data.is_no_finding
+            ? 'No Finding (không bệnh nào vượt ngưỡng)'
+            : data.positives.map((p) => `${p.key} (${pct(p.prob)})`).join(', ');
+          appendChatMessage('assistant',
+            `Đã phân tích xong ảnh “${state.imageName}” bằng mô hình ${data.model_name} (${data.timing_ms} ms). Kết quả chính: ${summary}. Bạn có thể xem hướng xử trí ở phần trên hoặc đặt câu hỏi bên dưới.`,
+            guidance ? guidance.sources : []);
+        }
+      } catch (e) {
+        state.backendOnline = false;
+        showToast('Không kết nối được backend');
+        refreshAll();
+      } finally {
+        setAnalyzing(false);
+        renderHeaderStatus();
+      }
+    }
+
+    function predictionContext(pred) {
+      if (!pred) return null;
+      return {
+        model_name: pred.model_name,
+        is_no_finding: pred.is_no_finding,
+        positives: pred.positives.map((p) => ({ key: p.key, vi: p.vi || LABEL_VI[p.key] || '', prob: p.prob }))
+      };
+    }
+
+    async function fetchGuidance(pred) {
+      try {
+        const res = await fetch(`${API}/api/rag`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(predictionContext(pred))
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || res.status);
+        (data.sources || []).forEach((s) => { state.sources[s.key] = s; });
+        return data;
+      } catch (e) {
+        return { summary: `Không lấy được hướng dẫn điều trị: ${e.message}`, actions: [], sources: [], quick_prompts: [] };
+      }
+    }
+
+    // =========================================================================
+    // 5. HIỂN THỊ KẾT QUẢ
+    // =========================================================================
+    function renderPrediction(pred) {
+      showOnly('result');
+      $('modelUsedTag').textContent = pred.model_name;
+      const diag = $('primaryDiagnosisText');
+      const badge = $('primaryConfidenceBadge');
+      const top = pred.labels[0];
+      if (pred.is_no_finding) {
+        diag.textContent = 'No Finding — Không bệnh nào vượt ngưỡng';
+        diag.className = 'text-xs sm:text-[13px] font-bold text-teal-700 truncate';
+        badge.textContent = `Cao nhất: ${pct(top.prob)}`;
+        badge.className = 'px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200/80 text-[11px] font-semibold font-mono';
+      } else {
+        diag.textContent = pred.positives.map((p) => `${p.key} (${p.vi || LABEL_VI[p.key]})`).join(' • ');
+        diag.title = diag.textContent;
+        diag.className = 'text-xs sm:text-[13px] font-bold text-slate-900 truncate';
+        badge.textContent = pct(pred.positives[0].prob);
+        badge.className = 'px-2.5 py-0.5 rounded-full bg-sky-50 text-[#0284C7] border border-sky-200/80 text-[11px] font-semibold font-mono';
+      }
+
+      const box = $('top5LabelsContainer');
+      box.innerHTML = '';
+      pred.labels.slice(0, 5).forEach((item) => {
+        const hasHeat = !!(pred.heatmaps && pred.heatmaps[item.key]);
+        const active = hasHeat && state.heatKey === item.key;
+        const p = item.prob * 100;
+        const thr = item.threshold * 100;
+        const strong = item.positive && item.prob >= Math.min(0.95, item.threshold * 1.6);
+        const barColor = item.positive ? (strong ? 'bg-amber-600' : 'bg-[#0284C7]') : 'bg-slate-400';
+        const textColor = item.positive ? (strong ? 'text-amber-700 font-bold' : 'text-[#0284C7] font-bold') : 'text-slate-600 font-semibold';
+
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = `w-full text-left space-y-1 px-2 py-1 rounded-lg transition-colors ${active ? 'bg-rose-50 ring-1 ring-rose-200' : 'hover:bg-slate-50'} ${hasHeat ? '' : 'cursor-default'}`;
+        row.innerHTML = `
+          <div class="flex items-center justify-between gap-2 text-xs">
+            <div class="truncate">
+              <span class="font-semibold text-slate-800"></span>
+              <span class="text-slate-400 text-[11px]"></span>
+              ${item.positive ? '<span class="ml-1 px-1.5 rounded bg-sky-50 text-[#0284C7] border border-sky-200/80 text-[9px] font-semibold align-middle">Dương tính</span>' : ''}
+            </div>
+            <span class="font-mono tabular-nums shrink-0 ${textColor}">${p.toFixed(1)}%</span>
+          </div>
+          <div class="relative w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
+            <div class="absolute top-0 bottom-0 w-[1.5px] bg-slate-500 z-10" style="left:${thr}%" title="Ngưỡng ${thr.toFixed(1)}%"></div>
+            <div class="h-full rounded-full ${barColor} transition-all duration-500" style="width:${Math.max(0.5, p)}%"></div>
+          </div>`;
+        const spans = row.querySelectorAll('.truncate > span');
+        spans[0].textContent = item.key;
+        spans[1].textContent = `(${item.vi || LABEL_VI[item.key]}) · ngưỡng ${thr.toFixed(1)}%`;
+        if (hasHeat) {
+          row.title = 'Xem heat map của bệnh này';
+          row.addEventListener('click', () => {
+            state.heatKey = state.heatKey === item.key ? null : item.key;
+            if (state.heatKey && !state.gradcamOn) setGradcam(true);
+            renderPrediction(pred);
+          });
+        }
+        box.appendChild(row);
+      });
+      renderOverlays();
+    }
+
+    function renderGuidance(g, modelName) {
+      if (!g) return;
+      $('ragEmptyGuidance').classList.add('hidden');
+      $('ragActiveGuidance').classList.remove('hidden');
+      $('ragModelBadge').textContent = `Theo ${modelName}`;
+      $('ragClinicalSummary').textContent = g.summary;
+      const ul = $('ragActionBullets');
+      ul.innerHTML = '';
+      (g.actions || []).forEach((t) => {
+        const li = document.createElement('li');
+        li.className = 'flex items-start gap-2';
+        li.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-[#0D9488] shrink-0 mt-1.5"></span><span class="leading-snug"></span>';
+        li.lastElementChild.textContent = t;
+        ul.appendChild(li);
+      });
+      const chips = $('ragSourceChips');
+      chips.innerHTML = '';
+      (g.sources || []).forEach((s) => chips.appendChild(sourceChip(s.key, false)));
+      $('ragSourcesBlock').classList.toggle('hidden', !(g.sources || []).length);
+      if (g.quick_prompts && g.quick_prompts.length) renderQuickPromptChips(g.quick_prompts);
+    }
+
+    function setRagEmpty(title, text) {
+      $('ragActiveGuidance').classList.add('hidden');
+      $('ragEmptyGuidance').classList.remove('hidden');
+      $('ragEmptyTitle').textContent = title;
+      $('ragEmptyText').textContent = text;
+    }
+
+    function sourceChip(key, small) {
+      const s = state.sources[key];
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = small
+        ? 'px-2 py-0.5 rounded bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200/80 text-[10px] font-medium transition-colors'
+        : 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white hover:bg-teal-50 text-teal-800 border border-[#E2E8F0] hover:border-teal-300 text-[11px] font-medium transition-colors';
+      btn.textContent = s ? s.shortTitle : key;
+      btn.addEventListener('click', () => openRagModal(key));
+      return btn;
+    }
+
+    // =========================================================================
+    // 6. HEAT MAP & VÙNG CẮT AG-CNN
+    // =========================================================================
+    const heatImgCache = {};
+    function getHeatImage(url, cb) {
+      if (heatImgCache[url] && heatImgCache[url].complete) return cb(heatImgCache[url]);
+      const im = new Image();
+      im.onload = () => cb(im);
+      im.src = url;
+      heatImgCache[url] = im;
+    }
+
+    function sizeCanvasToImage(canvas) {
+      const rect = $('xrayPreviewImg').getBoundingClientRect();
+      if (!rect.width || !rect.height) return null;
+      canvas.width = Math.round(rect.width);
+      canvas.height = Math.round(rect.height);
+      canvas.style.width = `${rect.width}px`;
+      canvas.style.height = `${rect.height}px`;
+      return canvas.getContext('2d');
+    }
+
+    function renderOverlays() {
+      const r = currentResult();
+      const pred = r ? r.pred : null;
+      const heatCanvas = $('gradcamCanvas');
+      const chip = $('heatmapLabelChip');
+      const url = pred && state.heatKey && pred.heatmaps ? pred.heatmaps[state.heatKey] : null;
+
+      if (!state.hasImage || !state.gradcamOn || !url) {
+        heatCanvas.classList.remove('opacity-100'); heatCanvas.classList.add('opacity-0');
+        chip.classList.add('hidden');
+      } else {
+        getHeatImage(url, (im) => {
+          const ctx = sizeCanvasToImage(heatCanvas);
+          if (!ctx) return;
+          ctx.clearRect(0, 0, heatCanvas.width, heatCanvas.height);
+          ctx.imageSmoothingEnabled = true;
+          ctx.drawImage(im, 0, 0, heatCanvas.width, heatCanvas.height);
+          heatCanvas.classList.remove('opacity-0'); heatCanvas.classList.add('opacity-100');
+        });
+        chip.textContent = `Heat map: ${state.heatKey} (${LABEL_VI[state.heatKey] || ''})`;
+        chip.classList.remove('hidden');
+      }
+
+      const cropsCanvas = $('cropsCanvas');
+      const cctx = sizeCanvasToImage(cropsCanvas);
+      if (!cctx) return;
+      cctx.clearRect(0, 0, cropsCanvas.width, cropsCanvas.height);
+      if (!pred || !state.cropsOn || !pred.crops) return;
+      const W = cropsCanvas.width, H = cropsCanvas.height;
+      const colors = ['#38BDF8', '#FBBF24', '#A3E635'];
+      cctx.font = '600 11px "Be Vietnam Pro", sans-serif';
+      const seen = {};   // bước 8: nhiều bệnh có thể cùng chọn một vùng lưới -> xếp nhãn chồng xuống
+      pred.crops.forEach((c, i) => {
+        const x = c.x * W, y = c.y * H, w = c.size * W, h = c.size * H;
+        const cellKey = c.cell != null ? c.cell : `${c.x},${c.y}`;
+        const nth = seen[cellKey] = (seen[cellKey] || 0) + 1;
+        if (nth === 1) {   // khung chỉ vẽ một lần cho mỗi vùng
+          cctx.strokeStyle = colors[i % colors.length];
+          cctx.lineWidth = 1.5;
+          cctx.setLineDash(i === 0 ? [] : [5, 3]);
+          cctx.strokeRect(x + 0.75, y + 0.75, w - 1.5, h - 1.5);
+        }
+        const ly = y + (nth - 1) * 18;
+        const label = c.attention != null ? `${i + 1}. ${c.disease} · ${Math.round(c.attention * 100)}%` : `${i + 1}. ${c.disease}`;
+        const tw = cctx.measureText(label).width + 8;
+        cctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+        cctx.fillRect(x + 2, ly + 2, tw, 16);
+        cctx.fillStyle = colors[i % colors.length];
+        cctx.fillText(label, x + 6, ly + 14);
+      });
+    }
+
+    function setGradcam(on) {
+      state.gradcamOn = on;
+      $('toggleGradcamBtn').className = on
+        ? 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-teal-500/25 text-teal-200 border border-teal-400/40 transition-colors shrink-0'
+        : 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium text-white/80 hover:text-white hover:bg-white/10 transition-colors shrink-0';
+      renderOverlays();
+    }
+
+    // =========================================================================
+    // 7. MODAL NGUỒN & CHAT (POST /api/chat)
+    // =========================================================================
+    function openRagModal(key) {
+      const s = state.sources[key];
+      if (!s) return;
+      $('modalCategory').textContent = s.category;
+      $('modalTitle').textContent = s.title;
+      $('modalMeta').textContent = s.meta || '';
+      $('modalExcerpt').textContent = s.excerpt;
+      $('modalSection').textContent = s.section || '';
+      $('ragSourceModal').classList.remove('hidden');
+    }
+    function closeRagModal() { $('ragSourceModal').classList.add('hidden'); }
+
+    function renderQuickPromptChips(prompts) {
+      const box = $('quickPromptChips');
+      box.innerHTML = '';
+      prompts.forEach((text) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'shrink-0 px-2.5 py-1 rounded-full bg-slate-100 hover:bg-sky-50 text-slate-700 hover:text-[#0284C7] border border-slate-200/80 text-[11px] font-medium transition-colors';
+        btn.textContent = text;
+        btn.addEventListener('click', () => handleChatSubmit(text));
+        box.appendChild(btn);
+      });
+    }
+
+    function appendChatMessage(role, text, sources = []) {
+      const box = $('chatMessagesBox');
+      const wrap = document.createElement('div');
+      if (role === 'user') {
+        wrap.className = 'flex justify-end';
+        const b = document.createElement('div');
+        b.className = 'max-w-[85%] px-3 py-2 rounded-2xl rounded-br-sm bg-[#0284C7] text-white text-xs leading-relaxed';
+        b.textContent = text;
+        wrap.appendChild(b);
+      } else {
+        wrap.className = 'flex justify-start';
+        const b = document.createElement('div');
+        b.className = 'max-w-[92%] p-3 rounded-2xl rounded-bl-sm bg-slate-50 border border-[#E2E8F0] text-xs text-slate-700 leading-relaxed';
+        const t = document.createElement('div');
+        t.className = 'whitespace-pre-line';
+        t.textContent = text;
+        b.appendChild(t);
+        if (sources && sources.length) {
+          sources.forEach((s) => { state.sources[s.key] = s; });
+          const cites = document.createElement('div');
+          cites.className = 'mt-2 pt-1.5 border-t border-slate-200/70 flex flex-wrap items-center gap-1';
+          cites.innerHTML = '<span class="text-[10px] font-semibold text-slate-400 mr-0.5">Nguồn:</span>';
+          sources.forEach((s) => cites.appendChild(sourceChip(s.key, true)));
+          b.appendChild(cites);
+        }
+        wrap.appendChild(b);
+      }
+      box.appendChild(wrap);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    async function handleChatSubmit(rawText) {
+      const question = rawText.trim();
+      if (!question || state.isReplying) return;
+      state.isReplying = true;
+      const input = $('chatQuestionInput');
+      const send = $('chatSendButton');
+      input.value = '';
+      send.disabled = true;
+      appendChatMessage('user', question);
+
+      const box = $('chatMessagesBox');
+      const typing = document.createElement('div');
+      typing.className = 'flex justify-start';
+      typing.innerHTML = `
+        <div class="px-3 py-2 rounded-2xl rounded-bl-sm bg-slate-50 border border-[#E2E8F0] text-xs text-slate-500 flex items-center gap-1.5">
+          <span>Đang truy xuất tri thức</span>
+          <span class="inline-flex gap-1">
+            <span class="typing-dot w-1.5 h-1.5 rounded-full bg-[#0D9488]"></span>
+            <span class="typing-dot w-1.5 h-1.5 rounded-full bg-[#0D9488]"></span>
+            <span class="typing-dot w-1.5 h-1.5 rounded-full bg-[#0D9488]"></span>
+          </span>
+        </div>`;
+      box.appendChild(typing);
+      box.scrollTop = box.scrollHeight;
+
+      try {
+        const r = currentResult();
+        const res = await fetch(`${API}/api/chat`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ question, prediction: r ? predictionContext(r.pred) : null })
+        });
+        const data = await res.json().catch(() => ({}));
+        typing.remove();
+        if (!res.ok) appendChatMessage('assistant', data.message || `Lỗi ${res.status}`);
+        else appendChatMessage('assistant', data.text, data.sources || []);
+      } catch (e) {
+        typing.remove();
+        appendChatMessage('assistant', 'Không kết nối được backend để trả lời. Hãy kiểm tra server đang chạy.');
+      } finally {
+        state.isReplying = false;
+        send.disabled = false;
+        input.focus();
+      }
+    }
+
+    function initWelcomeChat() {
+      $('chatMessagesBox').innerHTML = '';
+      appendChatMessage('assistant',
+        'Xin chào. Hãy tải ảnh X-quang ngực lên ở cột bên trái và nhấn “Phân tích X-quang”. Hiện hệ thống dùng mô hình EfficientNet-B0 (bước 8: MSA + AG-CNN, MIL lưới 4×4 + attention); ResNet và DenseNet sẽ được bổ sung sau. Phần tư vấn bên dưới đang là bản minh hoạ, sẽ thay bằng RAG + LLM thật.');
+      renderQuickPromptChips([
+        'Bộ dữ liệu NIH ChestX-ray14 gồm những bệnh nào?',
+        'Ngưỡng dương tính của từng bệnh có ý nghĩa gì?',
+        'Cần chuẩn bị gì trước khi đi khám hô hấp?'
+      ]);
+    }
+
+    // =========================================================================
+    // 8. TẢI ẢNH & SỰ KIỆN GIAO DIỆN
+    // =========================================================================
+    function showToast(msg) {
+      const banner = $('toastBanner');
+      $('toastMessage').textContent = msg;
+      banner.classList.remove('translate-y-3', 'opacity-0', 'pointer-events-none');
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => banner.classList.add('translate-y-3', 'opacity-0', 'pointer-events-none'), 2800);
+    }
+
+    function applyImageFilters() {
+      $('xrayPreviewImg').style.filter = `brightness(${state.brightness}%) invert(${state.invertOn ? 100 : 0}%)`;
+    }
+
+    function handleImageUpload(file) {
+      if (!file || !/^image\/(png|jpe?g)$/.test(file.type)) {
+        showToast('Vui lòng chọn tệp ảnh hợp lệ (PNG, JPG, JPEG)');
+        return;
+      }
+      if (file.size > 20 * 1024 * 1024) { showToast('Ảnh vượt quá 20 MB'); return; }
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const img = $('xrayPreviewImg');
+        img.onload = () => {
+          state.hasImage = true;
+          state.imageFile = file;
+          state.imageName = file.name;
+          state.imageVersion += 1;
+          state.results = {};
+          state.heatKey = null;
+          $('uploadDropzone').classList.add('hidden');
+          $('radiologyViewerBox').classList.remove('hidden');
+          $('uploadedFileMetaBadge').textContent = `${file.name} (${img.naturalWidth}×${img.naturalHeight})`;
+          refreshAll();
+          if (modelInfo(state.selectedModel).status === 'ready') executeAnalysis(true);
+          else if (modelInfo(state.selectedModel).status === 'coming_soon') showToast(`${MODEL_NAMES[state.selectedModel]} chưa sẵn sàng — chọn EfficientNet để phân tích`);
+        };
+        img.src = event.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      initWelcomeChat();
+      refreshAll();
+      fetchModels();
+
+      const fileInput = $('xrayFileInput');
+      fileInput.addEventListener('change', (e) => {
+        if (e.target.files[0]) handleImageUpload(e.target.files[0]);
+        e.target.value = '';
+      });
+      [$('uploadDropzone'), $('radiologyViewerBox')].forEach((el) => {
+        el.addEventListener('dragover', (e) => { e.preventDefault(); el.classList.add('ring-2', 'ring-[#0284C7]'); });
+        el.addEventListener('dragleave', () => el.classList.remove('ring-2', 'ring-[#0284C7]'));
+        el.addEventListener('drop', (e) => {
+          e.preventDefault();
+          el.classList.remove('ring-2', 'ring-[#0284C7]');
+          if (e.dataTransfer.files[0]) handleImageUpload(e.dataTransfer.files[0]);
+        });
+      });
+
+      document.querySelectorAll('.model-segment-btn').forEach((btn) => {
+        btn.addEventListener('click', () => selectModel(btn.getAttribute('data-model')));
+      });
+
+      $('analyzeXrayBtn').addEventListener('click', async () => {
+        const st = modelInfo(state.selectedModel).status;
+        if (st !== 'ready') { await fetchModels(); if (modelInfo(state.selectedModel).status !== 'ready') return; }
+        executeAnalysis(true);
+      });
+
+      $('toggleGradcamBtn').addEventListener('click', () => {
+        const r = currentResult();
+        if (!state.gradcamOn && r && !state.heatKey) state.heatKey = r.pred.labels[0].key;
+        setGradcam(!state.gradcamOn);
+        if (r) renderPrediction(r.pred);
+      });
+      $('toggleCropsBtn').addEventListener('click', (e) => {
+        state.cropsOn = !state.cropsOn;
+        e.currentTarget.className = state.cropsOn
+          ? 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-sky-500/25 text-sky-200 border border-sky-400/40 transition-colors shrink-0'
+          : 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium text-white/80 hover:text-white hover:bg-white/10 transition-colors shrink-0';
+        renderOverlays();
+      });
+      $('toggleInvertBtn').addEventListener('click', (e) => {
+        state.invertOn = !state.invertOn;
+        e.currentTarget.className = state.invertOn
+          ? 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-white/25 text-white transition-colors shrink-0'
+          : 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium text-white/80 hover:text-white hover:bg-white/10 transition-colors shrink-0';
+        applyImageFilters();
+      });
+      $('brightnessSlider').addEventListener('input', (e) => { state.brightness = Number(e.target.value); applyImageFilters(); });
+
+      $('chatSubmitForm').addEventListener('submit', (e) => { e.preventDefault(); handleChatSubmit($('chatQuestionInput').value); });
+
+      $('closeModalTopBtn').addEventListener('click', closeRagModal);
+      $('closeModalBottomBtn').addEventListener('click', closeRagModal);
+      $('ragSourceModal').addEventListener('click', (e) => { if (e.target.id === 'ragSourceModal') closeRagModal(); });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeRagModal(); });
+
+      window.addEventListener('resize', renderOverlays);
+    });
+  </script>
+</body>
+</html>
